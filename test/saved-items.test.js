@@ -100,6 +100,39 @@ test('хранилище недоступно', () => {
   assert.match(res.error || '', /недоступн/i);
 });
 
+test('сравнение пишется отдельно от избранного и переживает чтение', () => {
+  const storage = Saved.createMemoryStorage({
+    'vishfind-saved': JSON.stringify([{ id: 'keep', type: 'query', query: 'сумка', item: 'Сумка' }]),
+  });
+  const written = Saved.writeCompare(storage, [
+    { key: 'a', id: 'a', title: 'Сумка один', legal_text: 'Реклама. ООО Тест. erid A' },
+    { key: 'b', id: 'b', title: 'Сумка два', legal_text: 'Реклама. ООО Тест. erid B' },
+    { key: '', title: 'пусто' },
+  ]);
+  assert.equal(written.ok, true);
+  const loaded = Saved.loadCompare(storage);
+  assert.equal(loaded.list.length, 2);
+  assert.equal(loaded.list[0].title, 'Сумка один');
+  assert.equal(loaded.list[0].price, null);
+  assert.equal(loaded.list[0].legal_text, 'Реклама. ООО Тест. erid A');
+  const removed = Saved.writeCompare(storage, loaded.list.filter((row) => row.key !== 'a'));
+  assert.equal(removed.list.length, 1);
+  Saved.writeCompare(storage, []);
+  assert.equal(Saved.loadCompare(storage).list.length, 0);
+  assert.equal(JSON.parse(storage.getItem('vishfind-saved')).length, 1);
+});
+
+test('сравнение хранит не больше трёх', () => {
+  const storage = Saved.createMemoryStorage();
+  Saved.writeCompare(storage, [
+    { key: '1', title: 'Раз' },
+    { key: '2', title: 'Два' },
+    { key: '3', title: 'Три' },
+    { key: '4', title: 'Четыре' },
+  ]);
+  assert.equal(Saved.loadCompare(storage).list.length, 3);
+});
+
 test('renameSavedItem', () => {
   const list = [{ id: '1', type: 'link', item: 'Сохранённая ссылка', needs_rename: true, url: 'https://x' }];
   const out = Saved.renameSavedItem(list, '1', 'Моя куртка');

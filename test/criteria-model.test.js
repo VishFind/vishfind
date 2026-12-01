@@ -8,6 +8,7 @@ const {
   parsePrice,
   isPriceSet,
   publicCriteria,
+  mergeAfterPhotoClear,
 } = require('../lib/criteria-model');
 const { search: linksSearch, normalizeRange } = require('../providers/links');
 const sources = require('../data/sources.json');
@@ -149,4 +150,69 @@ test('несколько размеров не теряются в search_phrase
   );
   assert.match(out.search_phrase, /размер M/);
   assert.match(out.search_phrase, /размер L/);
+});
+
+function snap(partial) {
+  return Object.assign(
+    {
+      categories: [],
+      colors: [],
+      sizes: [],
+      brands: [],
+      rest: '',
+      budget_min: null,
+      budget_max: null,
+      budget: null,
+      price_sort: 'default',
+      prefer_cheaper: false,
+      cleared: {},
+    },
+    partial
+  );
+}
+
+test('clearPhoto: фото без ручных правок → убрать все признаки только из фото', () => {
+  const before = snap({});
+  const after = snap({ categories: ['рубашка'], colors: ['чёрный'] });
+  const current = snap({ categories: ['рубашка'], colors: ['чёрный'] });
+  const out = mergeAfterPhotoClear(before, after, current);
+  assert.deepEqual(out.categories, []);
+  assert.deepEqual(out.colors, []);
+});
+
+test('clearPhoto: изменить только цвет → сохранить цвет, убрать категорию только из фото', () => {
+  const before = snap({});
+  const after = snap({ categories: ['рубашка'], colors: ['чёрный'] });
+  const current = snap({ categories: ['рубашка'], colors: ['синий'] });
+  const out = mergeAfterPhotoClear(before, after, current);
+  assert.deepEqual(out.categories, []);
+  assert.deepEqual(out.colors, ['синий']);
+});
+
+test('clearPhoto: явно изменить категорию → сохранить ручную категорию', () => {
+  const before = snap({});
+  const after = snap({ categories: ['рубашка'], colors: ['чёрный'] });
+  const current = snap({ categories: ['куртка'], colors: ['чёрный'] });
+  const out = mergeAfterPhotoClear(before, after, current);
+  assert.deepEqual(out.categories, ['куртка']);
+  assert.deepEqual(out.colors, []);
+});
+
+test('clearPhoto: критерии до загрузки фото сохраняются, кроме явно изменённых', () => {
+  const before = snap({ categories: ['сумка'], colors: ['красный'], brands: ['Nike'] });
+  const after = snap({
+    categories: ['рубашка'],
+    colors: ['чёрный'],
+    brands: ['Nike'],
+  });
+  // Пользователь оставил brand/category из фото-снимка как есть, сменил только цвет.
+  const current = snap({
+    categories: ['рубашка'],
+    colors: ['синий'],
+    brands: ['Nike'],
+  });
+  const out = mergeAfterPhotoClear(before, after, current);
+  assert.deepEqual(out.categories, ['сумка']);
+  assert.deepEqual(out.colors, ['синий']);
+  assert.deepEqual(out.brands, ['Nike']);
 });

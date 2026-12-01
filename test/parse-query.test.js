@@ -120,6 +120,12 @@ test('запрос без бюджета', () => {
   assert.equal(p.category, 'пальто');
 });
 
+test('серьги не становятся цветом серый', () => {
+  const p = parse('серьги золотые');
+  assert.equal(p.color, null);
+  assert.match(p.search_phrase, /серьг/i);
+});
+
 test('запрос без бренда не заполняет бренд', () => {
   const p = parse('чёрная куртка размер M');
   assert.equal(p.brand, null);

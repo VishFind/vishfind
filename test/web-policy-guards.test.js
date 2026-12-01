@@ -91,6 +91,7 @@ test('applySearchResultPolicy на «кэше» повторно режет CULT
  */
 function runEnrichIsolated(envExtra) {
   const { spawnSync } = require('child_process');
+const { childEnv } = require('./helpers/child-env');
   const path = require('path');
   const code = `
     'use strict';
@@ -118,12 +119,11 @@ function runEnrichIsolated(envExtra) {
   `;
   const r = spawnSync(process.execPath, ['-e', code], {
     cwd: path.join(__dirname, '..'),
-    env: {
-      ...process.env,
+    env: childEnv({
       // Явно для сценария; не трогаем рабочий сервер :3103.
       OLLAMA_WEB_FETCH: 'false',
       ...envExtra,
-    },
+    }),
     encoding: 'utf8',
   });
   if (r.status !== 0) {

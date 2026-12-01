@@ -9,6 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
 const { spawn } = require('child_process');
+const { childEnv } = require('./helpers/child-env');
 const net = require('net');
 const fs = require('fs');
 const path = require('path');
@@ -52,8 +53,7 @@ async function withServer(fn, extraEnv = {}) {
   const port = await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(port),
       HOST: '127.0.0.1',
       AI_ENABLED: 'false',
@@ -61,7 +61,7 @@ async function withServer(fn, extraEnv = {}) {
       OLLAMA_WEB_FETCH: 'false',
       RATE_LIMIT_MAX: '500',
       ...extraEnv,
-    },
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   try {
@@ -296,6 +296,7 @@ test('невалидный запрос не вызывает mock Ollama', asyn
       },
       {
         AI_ENABLED: 'true',
+        AI_VISION_ENABLED: 'true',
         OLLAMA_URL: `http://127.0.0.1:${mport}`,
         PHOTO_TIMEOUT_SEC: '3',
       }

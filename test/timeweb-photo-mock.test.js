@@ -9,6 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
+const { childEnv } = require('./helpers/child-env');
 const net = require('node:net');
 const path = require('node:path');
 
@@ -95,15 +96,16 @@ async function withTimewebApp(mockHandler, fn, extraEnv = {}) {
   const deadOllama = await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(port),
       HOST: '127.0.0.1',
       AI_ENABLED: 'true',
+      AI_VISION_ENABLED: 'true',
+      AI_INTENT_ENABLED: 'false',
       PHOTO_PROVIDER: 'timeweb',
-      TIMEWEB_AI_URL: `http://127.0.0.1:${mock.port}/v1/chat/completions`,
+      TIMEWEB_AI_URL: `http://127.0.0.1:${mock.port}/v1`,
       TIMEWEB_AI_API_KEY: 'test-key-not-real',
-      TIMEWEB_AI_MODEL: 'openai/gpt-4o-mini',
+      TIMEWEB_AI_MODEL: 'dashscope/qwen3.5-flash',
       // Ollama намеренно «мёртвая» — failover быть не должно.
       OLLAMA_URL: `http://127.0.0.1:${deadOllama}`,
       PHOTO_PIPELINE: 'schema',
@@ -113,7 +115,7 @@ async function withTimewebApp(mockHandler, fn, extraEnv = {}) {
       WEB_SEARCH_ENABLED: 'false',
       OLLAMA_WEB_FETCH: 'false',
       ...extraEnv,
-    },
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   try {
@@ -251,21 +253,21 @@ test('Timeweb: нет ключа → ошибка без сетевого выз
   const port = await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(port),
       HOST: '127.0.0.1',
       AI_ENABLED: 'true',
+      AI_VISION_ENABLED: 'true',
       PHOTO_PROVIDER: 'timeweb',
       TIMEWEB_AI_API_KEY: '',
-      TIMEWEB_AI_URL: 'http://127.0.0.1:9/v1/chat/completions',
+      TIMEWEB_AI_URL: 'http://127.0.0.1:9/v1',
       PHOTO_PIPELINE: 'schema',
       PHOTO_TIMEOUT_SEC: '2',
       PHOTO_TOTAL_BUDGET_SEC: '6',
       RATE_LIMIT_MAX: '200',
       WEB_SEARCH_ENABLED: 'false',
       OLLAMA_WEB_FETCH: 'false',
-    },
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   try {
@@ -331,11 +333,11 @@ test('Ollama путь сохранён при PHOTO_PROVIDER=ollama (mock)', asy
   const port = await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(port),
       HOST: '127.0.0.1',
       AI_ENABLED: 'true',
+      AI_VISION_ENABLED: 'true',
       PHOTO_PROVIDER: 'ollama',
       OLLAMA_URL: `http://127.0.0.1:${mock.port}`,
       PHOTO_PIPELINE: 'schema',
@@ -344,7 +346,7 @@ test('Ollama путь сохранён при PHOTO_PROVIDER=ollama (mock)', asy
       RATE_LIMIT_MAX: '200',
       WEB_SEARCH_ENABLED: 'false',
       OLLAMA_WEB_FETCH: 'false',
-    },
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   try {

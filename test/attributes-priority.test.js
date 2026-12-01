@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const { childEnv } = require('./helpers/child-env');
 const net = require('node:net');
 const path = require('node:path');
 
@@ -38,13 +39,12 @@ test.before(async () => {
   server.port = await freePort();
   server.child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(server.port),
       HOST: '127.0.0.1',
       AI_ENABLED: 'false',
       RATE_LIMIT_MAX: '200',
-    },
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   await waitHealth(server.port);

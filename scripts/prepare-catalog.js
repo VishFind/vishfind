@@ -75,9 +75,15 @@ function decrypt() {
   }
   const key = keyFromEnv();
   if (!key) {
-    console.warn(
-      '[prepare-catalog] CATALOG_DECRYPT_KEY не задан — карточки партнёров не загрузятся, сервер стартует.'
-    );
+    const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+    const msg =
+      '[prepare-catalog] CATALOG_DECRYPT_KEY не задан — карточки партнёров не загрузятся.';
+    if (isProd) {
+      // Enc на месте, ключа нет: в production не стартуем «пустым» каталогом.
+      console.error(msg, 'NODE_ENV=production → отказ boot.');
+      return { ok: false, reason: 'no_key_fatal', fatal: true };
+    }
+    console.warn(msg, 'Сервер стартует (non-production).');
     return { ok: false, reason: 'no_key' };
   }
 

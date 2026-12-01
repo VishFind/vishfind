@@ -10,6 +10,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
+const { childEnv } = require('./helpers/child-env');
 const net = require('node:net');
 const path = require('node:path');
 
@@ -112,12 +113,14 @@ async function withApp(fn, extraEnv = {}, mockHandler) {
   const port = await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       ...extraEnv,
       PORT: String(port),
       HOST: '127.0.0.1',
       AI_ENABLED: mock ? 'true' : 'false',
+      // Vision только вместе с mock фото-пути; текст Intent здесь не нужен.
+      AI_VISION_ENABLED: mock ? 'true' : 'false',
+      AI_INTENT_ENABLED: 'false',
       OLLAMA_URL: mock ? `http://127.0.0.1:${mock.port}` : 'http://127.0.0.1:9',
       OLLAMA_MODEL: 'qwen3-vl:4b-instruct',
       PHOTO_PROVIDER: 'ollama',
@@ -128,13 +131,18 @@ async function withApp(fn, extraEnv = {}, mockHandler) {
       RATE_LIMIT_MAX: '200',
       WEB_SEARCH_ENABLED: 'false',
       OLLAMA_WEB_FETCH: 'false',
+      // Не наследовать Basic Auth из .env родителя — иначе скрытые пути дают 401 вместо 403.
+      BASIC_AUTH_ENABLED: 'false',
+      BASIC_AUTH_USER: '',
+      BASIC_AUTH_PASSWORD: '',
       // Пустые значения блокируют чтение ключей из .env внутри дочернего процесса.
       TAVILY_API_KEY: '',
       OLLAMA_API_KEY: '',
       EBAY_CLIENT_ID: '',
       EBAY_CLIENT_SECRET: '',
       TIMEWEB_AI_API_KEY: '',
-    },
+      AI_API_KEY: '',
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   try {

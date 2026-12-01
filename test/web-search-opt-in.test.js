@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
-const serverSrc = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+const serverSrc = fs.readFileSync(path.join(root, 'app-server.js'), 'utf8');
 const js = fs.readFileSync(path.join(root, 'js/search.js'), 'utf8');
 const about = fs.readFileSync(path.join(root, 'about.html'), 'utf8');
 const ollama = fs.readFileSync(path.join(root, 'lib/ollama-web.js'), 'utf8');
@@ -24,9 +24,11 @@ test('клиент: UI opt-in убран; payload web_search только при
 
 test('клиент: компактное пояснение под результатами', () => {
   assert.match(js, /renderResultsDisclaimer/);
+  assert.match(js, /О предложениях и продавцах/);
+  assert.match(js, /results-offers-note/);
   assert.match(js, /VishFind подбирает ссылки на сторонние сайты/);
   assert.match(js, /проверяйте у продавца/);
-  assert.match(js, /Что распозналось/);
+  assert.match(js, /Как распознан запрос|Что распозналось/);
 });
 
 test('сервер: web enrich только при явном web_search boolean true', () => {
@@ -51,10 +53,12 @@ test('ollama-web: в API только query + max_results; fetch отдельн�
 });
 
 test('about: переходы, без оплаты/партнёрства/гарантий подлинности', () => {
-  assert.match(about, /не каталог с подтверждёнными/);
-  assert.match(about, /Не продаёт товары и не принимает оплату/);
-  assert.match(about, /Не является партнёром/);
+  assert.match(about, /Как мы выбираем/);
+  assert.match(about, /отбор по проверяемым признакам/);
+  assert.match(about, /Не продаёт товары сам и не принимает оплату/);
+  assert.match(about, /Не обещает представительства брендов/);
   assert.match(about, /Не подтверждает подлинность/);
+  assert.match(about, /Не показывает товары программ, к которым нет одобренного подключения/);
   assert.doesNotMatch(about, /мы ни за что не отвечаем|не несём ответственности/i);
 });
 

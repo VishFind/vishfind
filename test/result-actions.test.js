@@ -10,12 +10,12 @@ const sources = require('../data/sources.json');
 const root = path.join(__dirname, '..');
 const js = fs.readFileSync(path.join(root, 'js/search.js'), 'utf8');
 
-test('UI: «Что распозналось», копирование запроса, фильтр групп', () => {
-  assert.match(js, /Что распозналось/);
+test('UI: разбор запроса, копирование запроса, фильтр групп', () => {
+  assert.match(js, /Как распознан запрос|Что распозналось/);
   assert.match(js, /Скопировать запрос/);
   assert.match(js, /Упростить запрос/);
   assert.match(js, /linkGroupFilter/);
-  assert.match(js, /Подходящие сайты/);
+  assert.match(js, /Другие места поиска|Продолжить поиск в магазинах/);
   assert.match(js, /Открыть поиск/);
   assert.match(js, /Открыть сайт/);
   assert.doesNotMatch(js, /Найдено N товаров|Найдена лучшая цена|Все фильтры применены/);

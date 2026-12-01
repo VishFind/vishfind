@@ -42,6 +42,10 @@ const ebayProvider = createEbayProvider({
 const takprodamCatalog = require('./lib/takprodam-catalog');
 const needMatch = require('./lib/need-match');
 const needCriteriaAi = require('./lib/need-criteria-ai');
+const aiIntent = require('./lib/ai/intent');
+const aiCache = require('./lib/ai/cache');
+const aiBudget = require('./lib/ai/budget');
+const partnerSearch = require('./lib/ai/partner-search');
 
 const ROOT = __dirname;
 
@@ -50,8 +54,16 @@ const PORT = config.port;
 /** Для хостинга слушаем все интерфейсы; локально можно HOST=127.0.0.1 */
 const HOST = config.host;
 const AI_ENABLED = config.aiEnabled;
-/** Лимит тела: без фото достаточно малого JSON; с AI — до ~9 МБ (base64). */
+/** Текстовый NL-intent; без AI_ENABLED неактивен. Не включает Vision. */
+const AI_INTENT_ENABLED = !!config.aiIntentEnabled;
+/** Vision/фото; без AI_ENABLED неактивен. */
+const AI_VISION_ENABLED = !!config.aiVisionEnabled;
+const AI_VISION_ACTIVE = AI_ENABLED && AI_VISION_ENABLED;
+const AI_INTENT_ACTIVE = AI_ENABLED && AI_INTENT_ENABLED;
+/** Лимит тела: крупный JSON только при активном Vision. */
 const BODY_LIMIT_SEARCH = config.bodyLimitSearch;
+/** In-process кэш intent (ключ: схема критериев + модель + prompt + query). */
+const intentResponseCache = aiCache.createCache({ maxEntries: 500 });
 const OLLAMA_URL = config.ollama.url;
 // Лучше *-instruct: иначе ответ может уйти в thinking при пустом content.
 const MODEL = config.ollama.model;
@@ -521,7 +533,7 @@ async function handleSearch(req, res) {
 
   // Типы / длина / пустота — до parseQuery, Ollama и внешних API.
   const { validateSearchBody } = require('./lib/search-request');
-  const checked = validateSearchBody(body, { aiEnabled: AI_ENABLED });
+  const checked = validateSearchBody(body, { aiEnabled: AI_VISION_ACTIVE });
   if (!checked.ok) {
     return send(res, checked.status, {
       error: checked.error,
@@ -603,11 +615,14 @@ async function handleSearch(req, res) {
   let photo_pipeline = null;
 
   if (image) {
-    if (!AI_ENABLED) {
+    if (!AI_VISION_ACTIVE) {
+      const visionOffOnly = AI_ENABLED && !AI_VISION_ENABLED;
       return send(res, 503, {
-        error:
-          'Разбор фото выключен (AI_ENABLED=false). Включите AI_ENABLED=true в .env, установите Ollama и модель qwen3-vl:4b-instruct, затем перезапустите сервер. Текстовый поиск без фото работает и так.',
-        ai_enabled: false,
+        error: visionOffOnly
+          ? 'Разбор фото выключен (AI_VISION_ENABLED=false). Включение текстового AI (AI_INTENT_ENABLED) Vision не активирует. Текстовый поиск без фото работает.'
+          : 'Разбор фото выключен (AI_ENABLED=false или AI_VISION_ENABLED=false). Для фото нужны оба флага; текстовый поиск без фото работает и так.',
+        ai_enabled: AI_ENABLED,
+        ai_vision_enabled: AI_VISION_ENABLED,
       });
     }
     if (!acquirePhotoSlot()) {
@@ -1023,42 +1038,71 @@ async function handleSearch(req, res) {
             .filter((id) => typeof id === 'string' && id.length <= 160)
             .slice(0, 40)
         : [];
-      // На сайте (production) по умолчанию — бесплатные критерии на сервере (rules):
-      // каталог и запрос наружу не уходят. Локальный Qwen — только на вашем ПК.
-      const criteriaMode = needCriteriaAi.resolveNeedCriteriaMode({
-        needCriteriaProvider: config.needCriteriaProvider,
-        isProd: config.isProd,
-        aiEnabled: AI_ENABLED,
-        photoProvider: PHOTO_PROVIDER,
-        timewebConfigured: !!TIMEWEB_API_KEY,
-      });
-      let ranking = needCriteriaAi.fallbackNeedCriteria(query, parsed);
-      if (criteriaMode === 'ollama') {
-        try {
-          ranking = await needCriteriaAi.suggestNeedCriteria({
-            query,
-            parsed,
-            ollamaChat,
-            model: MODEL,
-            provider: 'ollama',
-            external: false,
-            timeoutMs: Math.min(6000, OLLAMA_TIMEOUT_MS || 6000),
-          });
-        } catch (_) {
-          /* остаёмся на rules */
-        }
+      // parseQuery → resolveIntent → hard/preselect → (optional rerank) → validate → UI.
+      // Intent/Rerank — только при флагах; иначе детерминированный preselect/need-match.
+      const manualIntent =
+        body && body.need_match && body.need_match.manual && typeof body.need_match.manual === 'object'
+          ? body.need_match.manual
+          : null;
+      let intentResult;
+      let ranking;
+      try {
+        const bridged = await aiIntent.resolveIntentForSearch(query, {
+          parsed,
+          manual: manualIntent,
+          useAi: true,
+          env: process.env,
+          cache: intentResponseCache,
+          max_tokens: config.aiIntentMaxCompletionTokens || config.aiMaxCompletionTokens,
+        });
+        intentResult = bridged.intent;
+        ranking = bridged.ranking;
+      } catch (_) {
+        intentResult = aiIntent.rulesIntent(query, parsed);
+        ranking = aiIntent.intentToRanking(intentResult);
       }
-      partnerMeta.need_match = needMatch.matchNeeds(loaded.catalog, parsed, {
-        max: 5,
-        isProd: config.isProd,
-        maxAgeHours: config.partnerCatalog.catalogMaxAgeHours,
-        exclude_ids: excludeIds,
-        raw_query: query,
-        ranking,
-      });
+      try {
+        partnerMeta.need_match = await partnerSearch.runPartnerSearch({
+          catalog: loaded.catalog,
+          query,
+          parsed,
+          ranking,
+          intent: intentResult,
+          exclude_ids: excludeIds,
+          isProd: config.isProd,
+          maxAgeHours: config.partnerCatalog.catalogMaxAgeHours,
+          max: 5,
+          env: process.env,
+          cache: intentResponseCache,
+          poolSize: config.aiPreselectPool || 150,
+          aiTop: config.aiRerankTop || 20,
+          simple: !!(body && body.need_match && body.need_match.simple),
+        });
+      } catch (_) {
+        partnerMeta.need_match = needMatch.matchNeeds(loaded.catalog, parsed, {
+          max: 5,
+          isProd: config.isProd,
+          maxAgeHours: config.partnerCatalog.catalogMaxAgeHours,
+          exclude_ids: excludeIds,
+          raw_query: query,
+          ranking,
+        });
+      }
       if (partnerMeta.need_match && partnerMeta.need_match.ranking) {
-        partnerMeta.need_match.ranking.mode = criteriaMode;
+        partnerMeta.need_match.ranking.mode = AI_INTENT_ACTIVE ? 'intent' : 'rules';
         partnerMeta.need_match.ranking.external = !!ranking.external;
+        partnerMeta.need_match.intent = {
+          source: intentResult.source,
+          category_id: intentResult.category_id || null,
+          criterion_ids: intentResult.criterion_ids || [],
+          unsupported: !!intentResult.unsupported,
+          reason: intentResult.reason || null,
+          cached: !!intentResult.cached,
+          origins: (ranking.criteria || []).map((c) => ({
+            id: c.id,
+            origin: c.origin || null,
+          })),
+        };
       }
     }
   }
@@ -1605,6 +1649,8 @@ async function timewebVisionJson(imageB64, prompt, strictFallbackPrompt, budget)
       prompt: textPrompt,
       imageB64: imageB64 || null,
       timeoutMs: t,
+      // Вызывающий уже проверил AI_VISION_ACTIVE.
+      aiEnabled: true,
     });
     const fields = parsePhotoFields(data.content);
     if (fields) {
@@ -1722,6 +1768,7 @@ async function analyzeTwoPass(query, imageB64, movie, budget) {
         '\nВерни JSON объект с одним полем free_text (строка с описанием).',
       imageB64,
       timeoutMs: budget.slice(PHOTO_TIMEOUT_MS),
+      aiEnabled: true,
     });
     freeUsage = free.usage;
     const parsedFree = parseJsonLoose(free.content);
@@ -1905,12 +1952,13 @@ function findMovieLegacy(query) {
 async function handleFind(req, res) {
   if (!enforceRateLimit(req, res)) return;
 
-  // AI выключен — не ходим в Ollama; честно говорим об этом
-  if (!AI_ENABLED) {
+  // Vision выключен — не ходим в Ollama; честно говорим об этом
+  if (!AI_VISION_ACTIVE) {
     return send(res, 503, {
       error:
-        'Анализ через AI сейчас выключен (AI_ENABLED=false). Используйте POST /api/search — текстовый поиск по правилам.',
-      ai_enabled: false,
+        'Анализ через AI сейчас выключен (нужны AI_ENABLED=true и AI_VISION_ENABLED=true). Используйте POST /api/search — текстовый поиск по правилам.',
+      ai_enabled: AI_ENABLED,
+      ai_vision_enabled: AI_VISION_ENABLED,
     });
   }
 
@@ -2040,6 +2088,11 @@ async function handleHealth(res) {
       };
     })(),
     ai_enabled: AI_ENABLED,
+    ai_intent_enabled: AI_INTENT_ENABLED,
+    ai_vision_enabled: AI_VISION_ENABLED,
+    ai_intent_active: AI_INTENT_ACTIVE,
+    ai_vision_active: AI_VISION_ACTIVE,
+    ai_budget: aiBudget.publicStatus(process.env),
     text_search_ok: true,
     photo_provider: PHOTO_PROVIDER,
     photo_model: PHOTO_PROVIDER === 'timeweb' ? TIMEWEB_MODEL : MODEL,
@@ -2047,7 +2100,8 @@ async function handleHealth(res) {
     photo_one_shot: PHOTO_ONE_SHOT,
     paid_calls: paidCallCounter.publicStatus(process.env),
     recognition_configured:
-      AI_ENABLED && (PHOTO_PROVIDER === 'ollama' || (PHOTO_PROVIDER === 'timeweb' && !!TIMEWEB_API_KEY)),
+      AI_VISION_ACTIVE &&
+      (PHOTO_PROVIDER === 'ollama' || (PHOTO_PROVIDER === 'timeweb' && !!TIMEWEB_API_KEY)),
     timeweb_configured: !!TIMEWEB_API_KEY,
     photo_busy: photoInFlight > 0,
     sort_cheaper_available: anyVerifiedSortPriceAsc(),
@@ -2088,9 +2142,11 @@ async function handleHealth(res) {
       };
     })(),
     takprodam: { enabled: false, catalog: 'disabled', note: 'Takprodam API отключён' },
-    message: AI_ENABLED
-      ? 'AI включён (локальная разработка). Текстовый поиск /api/search работает независимо от Ollama.'
-      : 'AI выключен. Текстовый поиск /api/search работает.',
+    message: AI_VISION_ACTIVE
+      ? 'AI Vision включён. Текстовый поиск /api/search работает независимо от Ollama.'
+      : AI_INTENT_ACTIVE
+        ? 'Текстовый AI intent включён; Vision выключен. Текстовый поиск /api/search работает.'
+        : 'AI выключен. Текстовый поиск /api/search работает по правилам.',
   };
   send(res, 200, payload);
 }

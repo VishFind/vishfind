@@ -17,6 +17,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const { childEnv } = require('./helpers/child-env');
 const net = require('node:net');
 const path = require('node:path');
 
@@ -132,13 +133,16 @@ test.before(async () => {
   server.port = await freePort();
   server.child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(server.port),
       HOST: '127.0.0.1',
       WEB_SEARCH_ENABLED: 'false',
       OLLAMA_WEB_FETCH: 'false',
-    },
+      // Только дочерний процесс теста: не трогаем публичный Basic Auth.
+      BASIC_AUTH_ENABLED: 'false',
+      BASIC_AUTH_USER: '',
+      BASIC_AUTH_PASSWORD: '',
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   server.child.stderr.on('data', () => {
@@ -160,20 +164,19 @@ async function postSearch(query) {
   return { status: r.status, data: await r.json() };
 }
 
-test('интеграция: /api/search — live items пусты для «брюки», sources целы', async () => {
+test('интеграция: /api/search — live vs demo разделены; sources целы', async () => {
   const { status, data } = await postSearch('брюки шерстяные до 5000');
   assert.equal(status, 200);
 
-  // Контракт: items = только реальные; без eBay/HTML live — пустой массив.
   assert.ok(data.offers && typeof data.offers === 'object');
   assert.equal(data.offers.is_demo, false);
-  assert.equal(data.offers.has_live_products, false);
   assert.ok(Array.isArray(data.offers.items));
-  assert.equal(data.offers.items.length, 0);
   assert.ok(Array.isArray(data.offers.demo_items));
   // Демо не маскируется под live.
   assert.ok((data.offers.demo_items || []).every((o) => o && o.is_demo === true));
   assert.ok(!(data.offers.items || []).some((o) => o && o.is_demo === true));
+  // has_live_products согласован с items (партнёрский каталог может дать live).
+  assert.equal(data.offers.has_live_products, (data.offers.items || []).length > 0);
 
   assert.ok(Array.isArray(data.sources));
   assert.ok(data.sources.length > 0);
@@ -185,11 +188,10 @@ test('интеграция: /api/search — демо в demo_items, не в item
   assert.equal(status, 200);
 
   assert.ok(Array.isArray(data.offers.items));
-  assert.equal(data.offers.items.length, 0, 'без live-интеграции items пуст');
-  assert.equal(data.offers.has_live_products, false);
-  assert.equal(data.offers.is_demo, false);
-
   assert.ok(Array.isArray(data.offers.demo_items));
+  assert.equal(data.offers.is_demo, false);
+  assert.equal(data.offers.has_live_products, (data.offers.items || []).length > 0);
+
   assert.ok(data.offers.demo_items.length > 0);
   assert.ok(data.offers.demo_items.every((o) => o.is_demo === true));
   assert.ok(data.offers.demo_items.every((o) => o.in_stock === true));

@@ -31,6 +31,9 @@ data/takprodam-catalog/**
 data/admitad-feeds/raw/
 data/admitad-feeds/urls.local.json
 data/admitad-feeds/catalog.json
+data/admitad-feeds/catalog-feed-raw.json
+data/admitad-feeds/dry-run/
+data/admitad-feeds/backups/
 data/admitad-feeds/CATALOG_DECRYPT_KEY.local
 data/admitad-feeds/*.xml
 data/admitad-feeds/*.yml

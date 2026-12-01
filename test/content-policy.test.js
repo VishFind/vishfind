@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
+const { childEnv } = require('./helpers/child-env');
 const net = require('net');
 const {
   checkSearchInput,
@@ -121,16 +122,16 @@ test('HTTP: блокировка до Ollama; mock fetch не вызываетс
   const mockPort = mock.address().port;
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(port),
       HOST: '127.0.0.1',
       AI_ENABLED: 'true',
+      AI_VISION_ENABLED: 'true',
       OLLAMA_URL: `http://127.0.0.1:${mockPort}`,
       WEB_SEARCH_ENABLED: 'false',
       OLLAMA_WEB_FETCH: 'false',
       RATE_LIMIT_MAX: '200',
-    },
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   try {
@@ -165,14 +166,13 @@ test('фото-only тип ok при AI_ENABLED=false → 503, не content bloc
   const port = await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(port),
       HOST: '127.0.0.1',
       AI_ENABLED: 'false',
       WEB_SEARCH_ENABLED: 'false',
       OLLAMA_WEB_FETCH: 'false',
-    },
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   try {

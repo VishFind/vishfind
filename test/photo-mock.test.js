@@ -9,6 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
+const { childEnv } = require('./helpers/child-env');
 const net = require('node:net');
 const path = require('node:path');
 
@@ -68,11 +69,12 @@ async function withApp(mockHandler, fn, extraEnv = {}) {
   const port = await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(port),
       HOST: '127.0.0.1',
       AI_ENABLED: 'true',
+      AI_VISION_ENABLED: 'true',
+      AI_INTENT_ENABLED: 'false',
       OLLAMA_URL: `http://127.0.0.1:${mock.port}`,
       OLLAMA_MODEL: 'qwen3-vl:4b-instruct',
       PHOTO_PROVIDER: 'ollama',
@@ -82,8 +84,13 @@ async function withApp(mockHandler, fn, extraEnv = {}) {
       RATE_LIMIT_MAX: '200',
       WEB_SEARCH_ENABLED: 'false',
       OLLAMA_WEB_FETCH: 'false',
+      // Не наследовать лимит платного этапа / one-shot из shell агента.
+      PAID_CALL_LIMIT: '0',
+      PAID_CALL_STAGE: '',
+      PHOTO_ONE_SHOT: 'false',
+      TIMEWEB_AI_API_KEY: '',
       ...extraEnv,
-    },
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   try {
@@ -133,6 +140,60 @@ test('фото: корректный JSON от Ollama → 200 и photo_used', as
   assert.equal(result.data.parsed.category, 'куртка');
   assert.equal(result.data.parsed.color, 'чёрный');
   assert.ok(result.data.photo);
+});
+
+test('фото mock: браслет с пустым garment_type → 200, категория браслет (не Timeweb)', async () => {
+  const result = await withApp((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      okVisionPayload({
+        garment_type: null,
+        subtype: null,
+        color_primary: 'серебристый',
+        color_extra: [],
+        material: 'серебро',
+        brand: null,
+        model_name: null,
+        description: 'На фото нет одежды, лежит серебряный браслет',
+      })
+    );
+  }, async (port) => {
+    const r = await fetch(`http://127.0.0.1:${port}/api/search`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: '', image: TINY_JPEG_B64 }),
+    });
+    return { status: r.status, data: await r.json() };
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.data.photo_used, true);
+  assert.equal(result.data.parsed.category, 'браслет');
+  assert.match(result.data.parsed.search_phrase || '', /браслет/i);
+  assert.doesNotMatch(String(result.data.error || ''), /одежд/i);
+});
+
+test('фото mock: нет предмета → 502 без формулировки «одежда не найдена»', async () => {
+  const result = await withApp((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      okVisionPayload({
+        garment_type: null,
+        description: 'На фото нет подходящего предмета для поиска',
+      })
+    );
+  }, async (port) => {
+    const r = await fetch(`http://127.0.0.1:${port}/api/search`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: '', image: TINY_JPEG_B64 }),
+    });
+    return { status: r.status, data: await r.json() };
+  });
+  assert.equal(result.status, 502);
+  assert.equal(result.data.photo_used, false);
+  assert.equal(result.data.photo_diag && result.data.photo_diag.code, 'PHOTO_NO_SUBJECT');
+  assert.doesNotMatch(String(result.data.error || ''), /одежда не найдена|не видно одежды/i);
+  assert.match(String(result.data.error || ''), /предмет|опишите/i);
 });
 
 const PHOTO_FAIL_WARN =
@@ -189,11 +250,11 @@ test('только фото: Ollama недоступна → 502', async () => {
   const dead = await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(port),
       HOST: '127.0.0.1',
       AI_ENABLED: 'true',
+      AI_VISION_ENABLED: 'true',
       PHOTO_PROVIDER: 'ollama',
       OLLAMA_URL: `http://127.0.0.1:${dead}`,
       PHOTO_PIPELINE: 'schema',
@@ -202,7 +263,7 @@ test('только фото: Ollama недоступна → 502', async () => {
       RATE_LIMIT_MAX: '200',
       WEB_SEARCH_ENABLED: 'false',
       OLLAMA_WEB_FETCH: 'false',
-    },
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   try {
@@ -225,11 +286,11 @@ test('текст+фото: Ollama недоступна → 200 по тексту
   const dead = await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(port),
       HOST: '127.0.0.1',
       AI_ENABLED: 'true',
+      AI_VISION_ENABLED: 'true',
       PHOTO_PROVIDER: 'ollama',
       OLLAMA_URL: `http://127.0.0.1:${dead}`,
       PHOTO_PIPELINE: 'schema',
@@ -238,7 +299,7 @@ test('текст+фото: Ollama недоступна → 200 по тексту
       RATE_LIMIT_MAX: '200',
       WEB_SEARCH_ENABLED: 'false',
       OLLAMA_WEB_FETCH: 'false',
-    },
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   try {
@@ -400,15 +461,14 @@ test('AI_ENABLED=false: фото → 503 честно', async () => {
   const port = await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: childEnv({
       PORT: String(port),
       HOST: '127.0.0.1',
       AI_ENABLED: 'false',
       RATE_LIMIT_MAX: '200',
       WEB_SEARCH_ENABLED: 'false',
       OLLAMA_WEB_FETCH: 'false',
-    },
+    }),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   try {

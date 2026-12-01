@@ -1654,6 +1654,22 @@
 
   function appendNeedUnderstood(body, need) {
     if (!need || !body) return;
+    if (need.how_we_choose) {
+      const box = el('details', 'how-we-choose');
+      box.appendChild(el('summary', null, need.how_we_choose.title || 'Как мы выбираем'));
+      box.appendChild(el('p', 'understood-phrase', need.how_we_choose.principle || ''));
+      if (Array.isArray(need.how_we_choose.steps)) {
+        const ul = el('ul', 'how-we-choose-list');
+        need.how_we_choose.steps.forEach((step) => ul.appendChild(el('li', null, step)));
+        box.appendChild(ul);
+      }
+      const about = el('p', 'understood-phrase', '');
+      const a = el('a', null, 'Подробнее на странице «О проекте»');
+      a.href = '/about.html#how-we-choose';
+      about.appendChild(a);
+      box.appendChild(about);
+      body.appendChild(box);
+    }
     const ranking = need.ranking;
     if (ranking && Array.isArray(ranking.criteria) && ranking.criteria.length) {
       body.appendChild(
@@ -1727,6 +1743,42 @@
     const tools = el('div', 'offer-tools');
     const list = el('ul', 'offers-list' + (hasBestFor ? ' is-best-strip' : ''));
 
+    if (need && need.catalog_note) {
+      box.appendChild(el('p', 'offers-catalog-note', String(need.catalog_note)));
+    }
+    if (need && Array.isArray(need.extra_nominations) && need.extra_nominations.length) {
+      const extra = el('details', 'offers-extra-nominations');
+      const n = need.extra_nominations.length;
+      extra.appendChild(
+        el('summary', null, 'Ещё ' + n + ' ' + (n === 1 ? 'подборка' : n < 5 ? 'подборки' : 'подборок'))
+      );
+      const ul = el('ul', 'offers-extra-list');
+      need.extra_nominations.forEach((nom) => {
+        const li = el('li', 'offers-extra-item');
+        const label = String((nom && nom.label) || '');
+        const title = String((nom && nom.winner_title) || '');
+        const shop = String((nom && nom.winner_shop) || '');
+        const price =
+          nom && nom.winner_price != null && Number.isFinite(Number(nom.winner_price))
+            ? Number(nom.winner_price) + ' ₽'
+            : '';
+        li.appendChild(el('span', 'offers-extra-label', label));
+        li.appendChild(
+          el(
+            'span',
+            'offers-extra-meta',
+            [title, shop, price].filter(Boolean).join(' · ')
+          )
+        );
+        if (nom && nom.reason) {
+          li.appendChild(el('span', 'offers-extra-reason', String(nom.reason)));
+        }
+        ul.appendChild(li);
+      });
+      extra.appendChild(ul);
+      box.appendChild(extra);
+    }
+
     function paint() {
       const rows =
         mode === 'best_for'
@@ -1743,8 +1795,72 @@
         li.appendChild(media);
 
         const main = el('div', 'offers-main');
-        if (o.best_for && o.best_for.label) {
-          main.appendChild(el('p', 'offers-best-for', String(o.best_for.label)));
+        const badges =
+          Array.isArray(o.best_for_list) && o.best_for_list.length
+            ? o.best_for_list
+            : o.best_for && o.best_for.label
+              ? [o.best_for]
+              : [];
+        if (badges.length) {
+          const badgeRow = el('div', 'offers-best-for-row');
+          badges.forEach((b) => {
+            badgeRow.appendChild(el('p', 'offers-best-for', String(b.label)));
+          });
+          main.appendChild(badgeRow);
+        }
+        if (o.best_for && o.best_for.reason) {
+          main.appendChild(el('p', 'offers-best-reason', String(o.best_for.reason)));
+        }
+        if (o.selection_why) {
+          const why = el('details', 'offers-why');
+          const sum = el('summary', null, 'Почему выбрано');
+          why.appendChild(sum);
+          why.appendChild(
+            el('p', 'offers-why-line', o.selection_why.reason || o.best_for && o.best_for.reason || '')
+          );
+          if (Array.isArray(o.selection_why.used_attrs) && o.selection_why.used_attrs.length) {
+            why.appendChild(
+              el(
+                'p',
+                'offers-why-line',
+                'Признаки: ' +
+                  o.selection_why.used_attrs
+                    .map((a) => {
+                      const v =
+                        a.value && typeof a.value === 'object'
+                          ? JSON.stringify(a.value)
+                          : String(a.value);
+                      return a.id + '=' + v + ' (' + a.confidence + ', ' + a.source + ')';
+                    })
+                    .join('; ')
+              )
+            );
+          }
+          if (Array.isArray(o.selection_why.missing_attrs) && o.selection_why.missing_attrs.length) {
+            why.appendChild(
+              el(
+                'p',
+                'offers-why-line',
+                'Не оценено / нет в данных: ' + o.selection_why.missing_attrs.join(', ')
+              )
+            );
+          }
+          const full =
+            o.selection_why.known_attrs != null && o.selection_why.total_attrs != null
+              ? 'Полнота данных по категории: ' +
+                o.selection_why.known_attrs +
+                ' из ' +
+                o.selection_why.total_attrs +
+                ' признаков.'
+              : '';
+          if (full) why.appendChild(el('p', 'offers-why-line', full));
+          if (o.selection_why.data_note) {
+            why.appendChild(el('p', 'offers-why-line', o.selection_why.data_note));
+          }
+          if (o.selection_why.independence_note) {
+            why.appendChild(el('p', 'offers-why-line', o.selection_why.independence_note));
+          }
+          main.appendChild(why);
         }
         // Имя бренда как в фиде/реестре (Finn Flare, 2MOOD…) — без перевода.
         const brandLabel = String(o.brand || o.marketplace || '').trim();

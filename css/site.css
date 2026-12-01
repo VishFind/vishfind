@@ -2206,6 +2206,59 @@ body.criteria-sheet-open {
     }
   }
 }
+.offers-best-for-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+.offers-best-for-row .offers-best-for {
+  margin: 0;
+}
+.offers-catalog-note {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--muted);
+  border: 1px dashed var(--stroke);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg1) 80%, var(--stroke));
+}
+.offers-extra-nominations {
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+}
+.offers-extra-nominations > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+}
+.offers-extra-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.offers-extra-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-top: 1px solid var(--stroke);
+}
+.offers-extra-label {
+  font-weight: 600;
+  color: var(--text);
+}
+.offers-extra-meta,
+.offers-extra-reason {
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
 .offers-best-for {
   margin: 0 0 6px;
   padding: 4px 8px;
@@ -2219,6 +2272,44 @@ body.criteria-sheet-open {
   border: 1px solid var(--stroke);
   border-radius: 8px;
   background: color-mix(in srgb, var(--accent, #2a6f6a) 12%, var(--bg1));
+}
+.offers-best-reason {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.offers-why {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.offers-why summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 600;
+}
+.offers-why-line {
+  margin: 6px 0 0;
+  line-height: 1.35;
+}
+.how-we-choose {
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--stroke-soft);
+  border-radius: 12px;
+  background: var(--bg1);
+}
+.how-we-choose summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.how-we-choose-list {
+  margin: 8px 0 0;
+  padding-left: 1.2em;
+}
+.how-we-choose-list li {
+  margin: 4px 0;
 }
 .offers-row.is-real[data-best-for='price'] .offers-best-for {
   border-color: color-mix(in srgb, #2f7d4a 55%, var(--stroke));
